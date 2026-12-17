@@ -192,7 +192,7 @@ jobs:
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf pkg-config libxcb1-dev libxcb-randr0-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf pkg-config libxcb1-dev libxcb-randr0-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev libgbm-dev libegl1-mesa-dev libwayland-dev libxkbcommon-dev libdrm-dev
       - uses: actions/setup-node@v6
         with:
           node-version: 22
