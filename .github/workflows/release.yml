@@ -192,7 +192,7 @@ jobs:
       - name: Install Tauri Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf pkg-config libxcb1-dev libxcb-randr0-dev libdbus-1-dev
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev patchelf pkg-config libxcb1-dev libxcb-randr0-dev libdbus-1-dev libpipewire-0.3-dev libspa-0.2-dev clang libclang-dev
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -225,7 +225,7 @@ jobs:
   publish:
     name: Publish release
     needs: [android, windows, linux]
-    if: github.ref_type == 'tag' || inputs.publish_release
+    if: always() && (github.ref_type == 'tag' || inputs.publish_release) && needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -241,8 +241,8 @@ jobs:
           mkdir -p release-assets
           cp artifacts/buraaq-android/Buraaq-Android.apk release-assets/
           cp artifacts/buraaq-windows/Buraaq-Windows-Setup.exe release-assets/
-          cp artifacts/buraaq-linux/Buraaq-Linux.AppImage release-assets/
-          cp artifacts/buraaq-linux/Buraaq-Linux.deb release-assets/
+          cp artifacts/buraaq-linux/Buraaq-Linux.AppImage release-assets/ 2>/dev/null || echo 'Linux AppImage missing'
+          cp artifacts/buraaq-linux/Buraaq-Linux.deb release-assets/ 2>/dev/null || echo 'Linux deb missing'
           if [ -d browser-extension ]; then
             (cd browser-extension && zip -r ../release-assets/Buraaq-Browser-Extension.zip . >/dev/null)
           fi
