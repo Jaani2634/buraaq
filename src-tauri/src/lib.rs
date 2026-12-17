@@ -7,6 +7,7 @@ mod group_orchestrator;
 mod group_transport;
 #[cfg(desktop)]
 mod im_channel;
+mod ip_shield;
 #[cfg(desktop)]
 mod mcp_bridge;
 mod note_agent;
@@ -1270,6 +1271,47 @@ async fn check_accounts_proxy_health(
     return Err("仅账号管理页可以检测代理延迟".to_string());
   }
   mgr.check_accounts_proxy_health(&provider_id).await
+}
+
+#[tauri::command]
+async fn get_ip_shield_status(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+) -> Result<ip_shield::IpShieldStatus, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can view IP Shield status".to_string());
+  }
+  ip_shield::get_ip_shield_status(&mgr, &provider_id, &uuid).await
+}
+
+#[tauri::command]
+async fn set_ip_shield_lock(
+  app: AppHandle,
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+  enabled: bool,
+) -> Result<ip_shield::IpShieldStatus, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can change the IP Shield lock".to_string());
+  }
+  mgr.set_ip_shield_lock(&app, &provider_id, &uuid, enabled).await
+}
+
+#[tauri::command]
+async fn run_ip_shield_leak_test(
+  mgr: State<'_, Arc<SessionManager>>,
+  webview: tauri::Webview,
+  provider_id: String,
+  uuid: String,
+) -> Result<ip_shield::IpShieldLeakTestResult, String> {
+  if webview.label() != "manager" {
+    return Err("Only the account manager page can run the IP Shield leak test".to_string());
+  }
+  ip_shield::run_ip_shield_leak_test(&mgr, &provider_id, &uuid).await
 }
 
 #[tauri::command]
@@ -3366,6 +3408,9 @@ pub fn run() {
       delete_proxy_pool,
       test_proxy_pool,
       check_accounts_proxy_health,
+      get_ip_shield_status,
+      set_ip_shield_lock,
+      run_ip_shield_leak_test,
       copy_account_cookie,
       import_account_cookies,
       start_cue_browser_login,

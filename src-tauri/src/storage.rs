@@ -979,6 +979,12 @@ pub struct AccountRecord {
   pub cookie_session_only: bool,
   #[serde(default)]
   pub lightweight_chat: bool,
+  /// Buraaq IP Shield kill switch (opt-in, default off). When true and the
+  /// account has a proxy configured, proxy resolution/bridge failures block
+  /// the connection instead of falling back to a direct connection.
+  /// See crate::ip_shield.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub ip_shield_lock: bool,
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   pub cue_agents: Vec<CueAgentProfile>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2154,6 +2160,11 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         .or_else(|| item_obj.get("auth_updated_at_ms"))
         .and_then(|v| v.as_u64())
         .unwrap_or(0);
+      let ip_shield_lock = item_obj
+        .get("ipShieldLock")
+        .or_else(|| item_obj.get("ip_shield_lock"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
 
       accounts.push(AccountRecord {
         provider_id,
@@ -2176,6 +2187,7 @@ fn migrate_from_value(root: impl std::borrow::Borrow<Value>) -> Result<(Accounts
         cookie_expires_at_ms,
         cookie_session_only,
         lightweight_chat,
+        ip_shield_lock,
         cue_agents,
         active_cue_agent_uid,
       });
