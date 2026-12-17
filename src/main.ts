@@ -4032,7 +4032,7 @@ async function openSpecialThanksModal(force = false): Promise<void> {
 }
 
 function renderAppLogoSvg(className: string): string {
-  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="${tHtml("叠号")}" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
+  return `<svg class="${className}" viewBox="0 0 512 512" aria-label="Buraaq" role="img"><rect x="20" y="20" width="472" height="472" rx="112" fill="#1556E8"/><rect x="127" y="130" width="302" height="210" rx="36" fill="#65DED0"/><rect x="83" y="172" width="302" height="210" rx="36" fill="#F7FAFF"/><circle cx="234" cy="247" r="33" fill="#1556E8"/><path d="M 167 333 C 167 308 190 290 220 290 H 248 C 278 290 301 308 301 333 Q 301 342 292 342 H 176 Q 167 342 167 333 Z" fill="#1556E8"/></svg>`;
 }
 
 function normalizeCloudProviderUi(provider?: CloudSyncProvider | null): "self_hosted" | "webdav" {
@@ -4252,10 +4252,10 @@ function renderDesktopLeftRail(state: ManagerSnapshot): string {
                </button>`
             : ""
         }
-        <button id="community-btn" class="wx-rail-util-btn" title="${tHtml("加入 AI 交流群 · QQ 1134249277")}" type="button">
+        <button id="community-btn" class="wx-rail-util-btn" title="About Buraaq" type="button">
           ${ICON_COMMUNITY}
         </button>
-        <button id="sponsor-btn" class="wx-rail-util-btn" title="${tHtml("Token 赞助 · 支持项目持续维护")}" type="button">
+        <button id="sponsor-btn" class="wx-rail-util-btn" title="About Buraaq" type="button">
           ${ICON_SPONSOR}
         </button>
         <button id="settings-btn" class="wx-rail-util-btn ${state.globalShortcutError || updateState.result?.hasUpdate ? "has-warn" : ""}" title="${state.globalShortcutError ? escapeHtml(state.globalShortcutError) : t("设置与外观")}" type="button">
@@ -7555,89 +7555,16 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
   if (modal.kind === "update") {
     return renderUpdateModal();
   }
-  if (modal.kind === "community") {
-    const info = modal.data;
-    const qqQrSrc = info?.qrDataUrl || "/community-qr.jpg";
-    const wechatQrSrc = info?.wechatQrDataUrl || "/community-wechat-qr.jpg";
-    const qqQr2Src = info?.qr2DataUrl || "/community-qr-2.jpg";
-    const wechatQr2Src = info?.wechatQr2DataUrl || "/community-wechat-qr-2.jpg";
-    const groupNumber = info?.wechatId || "1134249277";
-    const groupNumber2 = info?.qqGroup2 || "1130656944";
-    const telegramUrl = info?.telegramUrl || "https://t.me/+MvesIGdQFGxiODk9";
-    const qrBody = modal.loading
-      ? `<div class="community-qr-placeholder"><div class="community-spinner"></div><span>${tHtml("正在获取最新交流群二维码…")}</span></div>`
-      : `
-        <div class="community-qr-grid">
-          <div class="community-qr-item">
-            <div class="community-qr-label">${tHtml("QQ 交流 2群")}</div>
-            <div class="community-qr-frame"><img src="${escapeHtml(qqQr2Src)}" alt="${tHtml("QQ 交流 2群")}" class="community-qr-img" /></div>
-          </div>
-          <div class="community-qr-item">
-            <div class="community-qr-label">${tHtml("微信交流 2群")}</div>
-            <div class="community-qr-frame"><img src="${escapeHtml(wechatQr2Src)}" alt="${tHtml("微信交流 2群")}" class="community-qr-img" /></div>
-          </div>
-          <div class="community-qr-item">
-            <div class="community-qr-label">${tHtml("QQ 交流 1群")}</div>
-            <div class="community-qr-frame"><img src="${escapeHtml(qqQrSrc)}" alt="${tHtml("QQ 交流 1群")}" class="community-qr-img" /></div>
-          </div>
-          <div class="community-qr-item">
-            <div class="community-qr-label">${tHtml("微信交流 1群")}</div>
-            <div class="community-qr-frame"><img src="${escapeHtml(wechatQrSrc)}" alt="${tHtml("微信交流 1群")}" class="community-qr-img" /></div>
-          </div>
-        </div>
-      `;
-
+  if (modal.kind === "community" || modal.kind === "sponsor") {
     return `
       <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
         <div class="modal-card community-modal-card">
-          <div class="modal-title">${escapeHtml(t(info?.title || "加入「叠号」AI交流群"))}</div>
-          <div class="modal-desc">${escapeHtml(t(info?.subtitle || "问题反馈 · 许愿新 AI 平台适配 · 交流多账号玩法"))}</div>
-          <div class="community-qr-stage">${qrBody}</div>
-          <div class="community-tip-box">${escapeHtml(t(info?.groupTip || "1群已满可加2群：QQ 2群 1130656944 / 1群 1134249277，或扫码加入微信群 / Telegram 群组。"))}</div>
-          <div class="community-wechat-row">
-            <span>${tHtml("QQ 2群：")}<code>${escapeHtml(groupNumber2)}</code></span>
-            <button class="btn mini-test-btn" data-copy-wechat="${escapeHtml(groupNumber2)}" type="button">${tHtml("复制群号")}</button>
-            <span>${tHtml("QQ 1群：")}<code>${escapeHtml(groupNumber)}</code></span>
-            <button id="community-copy-wechat-btn" class="btn mini-test-btn" data-copy-wechat="${escapeHtml(groupNumber)}" type="button">${tHtml("复制群号")}</button>
-          </div>
-          <div class="community-wechat-row">
-            <span>${tHtml("Telegram 群组：")}</span>
-            <button id="community-open-telegram-btn" class="btn mini-test-btn" data-telegram-url="${escapeHtml(telegramUrl)}" type="button">${tHtml("打开 Telegram 群")}</button>
-            <button id="community-copy-telegram-btn" class="btn mini-test-btn" data-copy-telegram="${escapeHtml(telegramUrl)}" type="button">${tHtml("复制链接")}</button>
-          </div>
-          ${info?.updatedAt ? `<div class="modal-hint">${tHtml("更新时间：{0}", escapeHtml(info.updatedAt))}</div>` : ""}
+          <div class="modal-title">About Buraaq</div>
+          <div class="modal-desc">Buraaq v1.0.0 — AI multi-account manager for Android, Windows and Linux.</div>
+          <div class="community-tip-box">Rebranded fork of the open-source Multi-Agent Account Manager (Diehao) by ldjx7, Apache-2.0. Settings defaults are kept exactly as the original project.</div>
           <div class="modal-footer">
             <button id="modal-cancel-btn" class="btn" type="button">${tHtml("关闭")}</button>
-            <button id="community-open-github-btn" class="btn" data-github-url="${escapeHtml(info?.githubUrl || "https://github.com/ldjx7/multi-agent-account-manager/discussions")}" type="button">${tHtml("GitHub 讨论区")}</button>
-            <button id="community-refresh-btn" class="btn primary" type="button" ${modal.loading ? "disabled" : ""}>${modal.loading ? t("刷新中...") : t("刷新二维码")}</button>
-          </div>
-        </div>
-      </div>
-    `;
-  }
-  if (modal.kind === "sponsor") {
-    return `
-      <div class="${modalOverlayClass()}" role="dialog" aria-modal="true">
-        <div class="modal-card sponsor-modal-card">
-          <div class="modal-title">${tHtml("Token 赞助")}</div>
-          <div class="modal-desc">${tHtml("如果「叠号」帮你省下了时间，欢迎赞助一点 AI Token 续命 ☕")}</div>
-          <div class="sponsor-qr-grid">
-            <div class="community-qr-item">
-              <div class="community-qr-label">${tHtml("微信支付")}</div>
-              <div class="community-qr-frame"><img src="/sponsor-wechat.jpg" alt="${tHtml("微信支付二维码")}" class="sponsor-qr-img" /></div>
-            </div>
-            <div class="community-qr-item">
-              <div class="community-qr-label">${tHtml("支付宝")}</div>
-              <div class="community-qr-frame"><img src="/sponsor-alipay.jpg" alt="${tHtml("支付宝二维码")}" class="sponsor-qr-img" /></div>
-            </div>
-            <div class="community-qr-item">
-              <div class="community-qr-label">${tHtml("币安支付")}</div>
-              <div class="community-qr-frame"><img src="/sponsor-binance.png" alt="${tHtml("币安支付二维码")}" class="sponsor-qr-img" /></div>
-            </div>
-          </div>
-          <div class="community-tip-box">${tHtml("开源免费、纯属自愿，感谢每一份支持！")}</div>
-          <div class="modal-footer">
-            <button id="modal-cancel-btn" class="btn primary" type="button">${tHtml("关闭")}</button>
+            <button id="community-open-github-btn" class="btn primary" data-github-url="https://github.com/Jaani2634/buraaq" type="button">GitHub</button>
           </div>
         </div>
       </div>
@@ -8838,7 +8765,7 @@ function renderModal(state: ManagerSnapshot, provider: ProviderInfo): string {
                   )
                   .join("")}
                 <div class="settings-nav-footer">
-                  <button id="settings-community-btn" class="settings-nav-link" type="button" title="${tHtml("QQ 群 1134249277 · 微信群 · Telegram 群")}">
+                  <button id="settings-community-btn" class="settings-nav-link" type="button" title="About Buraaq">
                     <span class="settings-nav-link-icon">${ICON_COMMUNITY}</span>
                     <span>${tHtml("AI 交流群")}</span>
                   </button>
@@ -12422,7 +12349,7 @@ function renderMobileMeTab(state: ManagerSnapshot): string {
             <span class="me-cell-icon">${ICON_COMMUNITY}</span>
             <span class="me-cell-main">
               <span class="me-cell-label">${tHtml("AI 交流群")}</span>
-              <span class="me-cell-sub">${tHtml("QQ 群 1134249277 · 微信群 · Telegram 群")}</span>
+              <span class="me-cell-sub">About Buraaq</span>
             </span>
             <span class="me-cell-arrow">›</span>
           </button>
