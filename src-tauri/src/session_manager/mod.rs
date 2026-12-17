@@ -2445,7 +2445,22 @@ impl SessionManager {
     Ok(None)
   }
 
+  /// Resolve the account's effective proxy, applying the IP Shield kill
+  /// switch: when the per-account lock is on and a proxy is configured,
+  /// resolution failures (and a resolved "no proxy") become errors so
+  /// callers block instead of falling back to a direct connection.
+  /// Lock off / no proxy configured keeps the original behavior exactly.
   pub(crate) fn resolve_account_effective_proxy(
+    store: &AccountsStoreFile,
+    account: &AccountRecord,
+  ) -> Result<Option<Url>, String> {
+    crate::ip_shield::enforce_ip_shield_lock(
+      account,
+      Self::resolve_account_effective_proxy_inner(store, account),
+    )
+  }
+
+  fn resolve_account_effective_proxy_inner(
     store: &AccountsStoreFile,
     account: &AccountRecord,
   ) -> Result<Option<Url>, String> {
@@ -3882,9 +3897,13 @@ impl SessionManager {
           if locked.store.pending_cleanup.contains(&key) {
             return None;
           }
-          let proxy = Self::resolve_account_effective_proxy(&locked.store, a)
-            .ok()
-            .flatten();
+          // IP Shield: a locked account whose proxy cannot be resolved is
+          // skipped here instead of running keepalive direct.
+          let proxy = crate::ip_shield::proxy_or_block(
+            a,
+            Self::resolve_account_effective_proxy(&locked.store, a),
+          )
+          .ok()?;
           let pdir = locked.app_data_dir.join("profiles").join(&a.uuid);
           Some((key, proxy, pdir))
         })

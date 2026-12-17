@@ -23,6 +23,7 @@
       cookie_expires_at_ms: None,
       cookie_session_only: false,
       lightweight_chat: false,
+      ip_shield_lock: false,
       cue_agents: Vec::new(),
       active_cue_agent_uid: None,
     }

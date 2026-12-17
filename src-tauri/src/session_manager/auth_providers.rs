@@ -650,14 +650,29 @@ impl SessionManager {
       })
       .unwrap_or_else(|| "google".to_string());
 
+    // IP Shield: locked account + unresolvable proxy blocks the OAuth
+    // flow instead of starting it direct (same as the mobile path).
     let proxy_url = {
       let locked = self.inner.lock().await;
-      locked
+      match locked
         .store
         .accounts
         .iter()
         .find(|a| a.provider_id.is_hark() && a.uuid == uuid)
-        .and_then(|acc| Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten())
+      {
+        Some(acc) => crate::ip_shield::proxy_or_block(
+          acc,
+          Self::resolve_account_effective_proxy(&locked.store, acc),
+        ),
+        None => Ok(None),
+      }
+    };
+    let proxy_url = match proxy_url {
+      Ok(proxy) => proxy,
+      Err(err) => {
+        self.finish_hark_oauth_error(app, uuid, err).await;
+        return;
+      }
     };
 
     let mgr_cb = Arc::clone(self);
@@ -2354,7 +2369,17 @@ impl SessionManager {
 
     #[cfg(desktop)]
     {
-      let _ = account;
+      // IP Shield: this SSO window gets no per-account proxy on Linux
+      // desktop, so a locked account is blocked instead of loading direct.
+      if cfg!(target_os = "linux") && crate::ip_shield::ip_shield_armed(&account) {
+        return Err(
+          "IP Shield lock is on, but per-account proxy is not applied to \
+           Linux desktop WebViews in this build, so the login page was \
+           blocked instead of loading direct."
+            .to_string(),
+        );
+      }
+      let ip_shield_armed = crate::ip_shield::ip_shield_armed(&account);
       let label = format!("xiaodou-sso-{uuid}");
       if let Some(existing) = app.get_webview_window(&label) {
         let _ = existing.unminimize();
@@ -2365,10 +2390,18 @@ impl SessionManager {
       let _ = std::fs::create_dir_all(&profile_dir);
 
       let spec_nav = spec.clone();
+      // IP Shield: on macOS the proxy is applied after the window is
+      // built, so a locked account starts on about:blank and only
+      // navigates once the proxy is in place (below).
+      let initial_url = if ip_shield_armed {
+        Url::parse("about:blank").expect("valid blank url")
+      } else {
+        sso_url.clone()
+      };
       let mut builder = tauri::WebviewWindowBuilder::new(
         app,
         &label,
-        tauri::WebviewUrl::External(sso_url),
+        tauri::WebviewUrl::External(initial_url),
       )
       .title("小豆 · 手机号验证码登录")
       .inner_size(460.0, 660.0)
@@ -2384,6 +2417,9 @@ impl SessionManager {
 
       if let Some(ref tz) = timezone {
         builder = builder.initialization_script(platform::build_timezone_override_init_js(tz));
+      }
+      if ip_shield_armed {
+        builder = builder.initialization_script(crate::ip_shield::WEBRTC_GUARD_INIT_JS);
       }
 
       #[cfg(target_os = "macos")]
@@ -2418,11 +2454,28 @@ impl SessionManager {
 
       #[cfg(target_os = "macos")]
       if let Some(wv) = app.get_webview(&label) {
-        let _ = platform::configure_desktop_proxy(&wv, proxy_url.clone()).await;
+        // IP Shield: a proxy-configuration failure must not leave a
+        // locked account's login window loading direct.
+        if let Err(err) = platform::configure_desktop_proxy(&wv, proxy_url.clone()).await {
+          if ip_shield_armed {
+            let _ = popup.close();
+            return Err(format!(
+              "IP Shield lock is on and the account proxy could not be \
+               applied to the login window, so it was blocked instead of \
+               loading direct. ({err})"
+            ));
+          }
+        }
       }
 
       #[cfg(not(target_os = "macos"))]
       let _ = &proxy_url;
+
+      if ip_shield_armed {
+        popup
+          .navigate(sso_url.clone())
+          .map_err(|err| format!("打开小豆官方认证窗口失败: {err}"))?;
+      }
 
       let mgr = Arc::clone(self);
       let app_bg = app.clone();
@@ -2498,6 +2551,7 @@ impl SessionManager {
       let timezone_init_script = Self::build_mobile_session_init_script(
         timezone.as_deref(),
         self.auto_approve.load(Ordering::SeqCst),
+        crate::ip_shield::ip_shield_armed(&account),
       );
       let payload = crate::platform::mobile::OpenMobileAccountPayload {
         provider_id: account.provider_id.as_str().to_string(),

@@ -230,6 +230,7 @@ impl SessionManager {
         cookie_expires_at_ms: None,
         cookie_session_only: false,
         lightweight_chat: provider_id.is_xiaodou() || provider_id.is_dot(),
+        ip_shield_lock: false,
         cue_agents: Vec::new(),
         active_cue_agent_uid: None,
       };
@@ -1013,6 +1014,66 @@ impl SessionManager {
     #[cfg(mobile)]
     let _ = resolved_id;
     Ok(snap)
+  }
+
+  /// Buraaq IP Shield: set the per-account fail-closed proxy lock.
+  /// Enabling the lock closes any already-open desktop WebView for the
+  /// account so the next open re-resolves the proxy under the lock
+  /// (an already-loaded page cannot be retroactively re-routed).
+  pub async fn set_ip_shield_lock(
+    self: &Arc<Self>,
+    app: &AppHandle,
+    raw_provider: &str,
+    raw_uuid: &str,
+    enabled: bool,
+  ) -> Result<crate::ip_shield::IpShieldStatus, String> {
+    let provider_id =
+      ProviderId::parse(raw_provider).ok_or_else(|| "Invalid provider id".to_string())?;
+    let uuid = normalize_uuid(raw_uuid).ok_or_else(|| "Invalid account UUID".to_string())?;
+    let key = AccountKey {
+      provider_id: provider_id.clone(),
+      uuid: uuid.clone(),
+    };
+    #[cfg(not(desktop))]
+    let _ = &key;
+    let (status, snap) = {
+      let mut locked = self.inner.lock().await;
+      let index = locked
+        .store
+        .accounts
+        .iter()
+        .position(|a| a.provider_id == provider_id && a.uuid == uuid)
+        .ok_or_else(|| "Account not found".to_string())?;
+      if locked.store.accounts[index].ip_shield_lock != enabled {
+        locked.store.accounts[index].ip_shield_lock = enabled;
+        locked.persist_metadata()?;
+        self.mark_store_dirty();
+      }
+      if enabled {
+        #[cfg(desktop)]
+        {
+          locked.prewarm_failed.remove(&key);
+          if let Some(entry) = locked.warm_pool.remove(&key) {
+            Self::close_warm_entry(app, entry);
+          }
+          if locked
+            .active_slot
+            .as_ref()
+            .is_some_and(|slot| slot.account_key == key)
+          {
+            Self::apply_desktop_layout_locked(app, &locked);
+          }
+        }
+        #[cfg(not(desktop))]
+        let _ = app;
+      }
+      let status =
+        crate::ip_shield::status_for_account(&locked.store, &locked.store.accounts[index]);
+      let snap = Self::snapshot_from_locked(&locked);
+      (status, snap)
+    };
+    self.emit_snapshot(app, &snap);
+    Ok(status)
   }
 
   pub async fn rotate_account_proxy_session(
@@ -2102,12 +2163,16 @@ impl SessionManager {
         .host_str()
         .ok_or_else(|| "服务入口域名无效".to_string())?
         .to_string();
-      let effective_proxy_raw = Self::resolve_account_effective_proxy(&locked.store, account)
-        .ok()
-        .flatten()
-        .and_then(|u| crate::proxy_bridge::resolve_local_http_proxy(&u).ok().or(Some(u)))
-        .map(|u| u.to_string())
-        .unwrap_or_default();
+      // IP Shield: cookie import loads the entry page in a hidden
+      // WebView; a locked account whose proxy cannot be resolved is
+      // blocked instead of loading that page direct.
+      let effective_proxy_raw = crate::ip_shield::proxy_or_block(
+        account,
+        Self::resolve_account_effective_proxy(&locked.store, account),
+      )?
+      .and_then(|u| crate::proxy_bridge::resolve_local_http_proxy(&u).ok().or(Some(u)))
+      .map(|u| u.to_string())
+      .unwrap_or_default();
       (
         spec,
         url,

@@ -48,11 +48,15 @@ impl SessionManager {
               return None;
             };
             match Self::resolve_account_effective_proxy(&locked.store, acc) {
-              Err(err) => Err(if cfg!(not(desktop)) {
-                SetupAbort::MobileError(format!("代理配置未就绪：{err}"))
-              } else {
-                SetupAbort::Fallback
-              }),
+              // IP Shield: a locked account must not fall back to the
+              // WebView path when its proxy cannot be resolved.
+              Err(err) => Err(
+                if cfg!(not(desktop)) || crate::ip_shield::ip_shield_armed(acc) {
+                  SetupAbort::MobileError(format!("代理配置未就绪：{err}"))
+                } else {
+                  SetupAbort::Fallback
+                },
+              ),
               Ok(proxy) => {
                 let group_opt = locked.store.group_chats.iter().find(|g| g.id == group_id);
                 let group_name = group_opt
@@ -752,7 +756,13 @@ impl SessionManager {
             }
         }) {
           if let Some(spec) = resolve_provider(&acc.provider_id) {
-            let proxy = Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten();
+            // IP Shield: never smoke-test a locked account direct.
+            let Ok(proxy) = crate::ip_shield::proxy_or_block(
+              acc,
+              Self::resolve_account_effective_proxy(&locked.store, acc),
+            ) else {
+              continue;
+            };
             picked.push((
               acc.provider_id.clone(),
               acc.uuid.clone(),
@@ -2103,24 +2113,36 @@ impl SessionManager {
               })
               .unwrap_or_default();
             let base_key = base_account_key(member_key);
-            let proxy_url = {
+            // IP Shield: locked account + unresolvable proxy = keep the
+            // reply text/media as-is instead of fetching media direct.
+            let proxy_result = {
               let locked = self.inner.lock().await;
-              Self::find_group_member_account_locked(&locked, member_key)
-                .and_then(|acc| Self::resolve_account_effective_proxy(&locked.store, acc).ok().flatten())
+              match Self::find_group_member_account_locked(&locked, member_key) {
+                Some(acc) => crate::ip_shield::proxy_or_block(
+                  acc,
+                  Self::resolve_account_effective_proxy(&locked.store, acc),
+                ),
+                None => Ok(None),
+              }
             };
-            let cookie_header = self
-              .read_protocol_cookie_header_for_key(app, &base_key)
-              .await
-              .unwrap_or_default();
-            let (clean_text, cached_media) = self
-              .process_reply_text_and_media(
-                final_text,
-                collected_media,
-                &base_key.provider_id,
-                proxy_url.as_ref(),
-                &cookie_header,
-              )
-              .await;
+            let (clean_text, cached_media) = match proxy_result {
+              Ok(proxy_url) => {
+                let cookie_header = self
+                  .read_protocol_cookie_header_for_key(app, &base_key)
+                  .await
+                  .unwrap_or_default();
+                self
+                  .process_reply_text_and_media(
+                    final_text,
+                    collected_media,
+                    &base_key.provider_id,
+                    proxy_url.as_ref(),
+                    &cookie_header,
+                  )
+                  .await
+              }
+              Err(_) => (final_text, collected_media),
+            };
             if !cached_media.is_empty() {
               self
                 .update_group_message_media(app, group_id, msg_id, cached_media)

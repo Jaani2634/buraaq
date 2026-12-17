@@ -1336,9 +1336,15 @@ impl SessionManager {
           provider_id: acc.provider_id.clone(),
           uuid: acc.uuid.clone(),
         };
-        let effective_proxy_raw = Self::resolve_account_effective_proxy(&locked.store, &acc)
-          .ok()
-          .flatten()
+        // IP Shield: skip the cookie-write WebView for a locked account
+        // whose proxy cannot be resolved, instead of loading direct.
+        let Ok(effective_proxy) = crate::ip_shield::proxy_or_block(
+          acc,
+          Self::resolve_account_effective_proxy(&locked.store, acc),
+        ) else {
+          continue;
+        };
+        let effective_proxy_raw = effective_proxy
           .and_then(|u| crate::proxy_bridge::resolve_local_http_proxy(&u).ok().or(Some(u)))
           .map(|u| u.to_string())
           .unwrap_or_default();

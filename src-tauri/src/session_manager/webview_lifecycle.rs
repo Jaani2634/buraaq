@@ -1551,6 +1551,7 @@ impl SessionManager {
     alive_flag: Arc<AtomicBool>,
     load_gen: Arc<AtomicU64>,
     desktop_bridge_js: &str,
+    ip_shield_armed: bool,
   ) -> tauri::webview::WebviewBuilder<tauri::Wry> {
     let alive_nav = Arc::clone(&alive_flag);
     let mgr_for_nav = Arc::clone(self);
@@ -1652,6 +1653,12 @@ impl SessionManager {
     .initialization_script(PROTOCOL_CAPTURE_INIT_JS)
     .initialization_script(desktop_bridge_js.to_string())
     .initialization_script(external_links_script);
+
+    // IP Shield: while the lock is armed, remove WebRTC peer-connection
+    // constructors so pages cannot open UDP paths around the proxy.
+    if ip_shield_armed {
+      builder = builder.initialization_script(crate::ip_shield::WEBRTC_GUARD_INIT_JS);
+    }
 
     if key_for_load.provider_id.is_hark() {
       builder = builder
@@ -1773,6 +1780,13 @@ impl SessionManager {
         tauri::async_runtime::spawn(async move {
           mgr_cb.handle_cue_desktop_callback(&app_cb, &cb_url).await;
         });
+        return tauri::webview::NewWindowResponse::Deny;
+      }
+      // IP Shield: popup windows receive no per-account proxy
+      // configuration on any desktop platform, so while the lock is
+      // armed they are denied instead of loading direct. (The Cue
+      // callback scheme above loads nothing and stays allowed.)
+      if ip_shield_armed {
         return tauri::webview::NewWindowResponse::Deny;
       }
       if let Some(unwrapped) = Self::unwrap_link_shim_url(&url) {
@@ -2106,7 +2120,7 @@ impl SessionManager {
   ) -> Result<(), String> {
     let main_win = app.get_window("main").ok_or_else(|| "主窗口不存在".to_string())?;
     let (init_pos, init_size) = Self::initial_hidden_child_rect(&main_win);
-    let (proxy_url, timezone, provider_spec, desktop_bridge_js) = {
+    let (proxy_url, timezone, provider_spec, desktop_bridge_js, ip_shield_armed) = {
         let locked = self.inner.lock().await;
         if !Self::is_view_instance_valid(&locked, key, view_instance_id) {
           return Ok(());
@@ -2119,6 +2133,17 @@ impl SessionManager {
           .iter()
           .find(|account| account.provider_id == key.provider_id && account.uuid == key.uuid)
           .ok_or_else(|| "账号不存在，已阻止加载".to_string())?;
+        // IP Shield: Linux desktop WebViews receive no per-account proxy
+        // in the current code (only Windows/macOS are wired), so a locked
+        // account is blocked here instead of loading direct.
+        if cfg!(target_os = "linux") && crate::ip_shield::ip_shield_armed(account) {
+          return Err(
+            "IP Shield lock is on, but per-account proxy is not applied to \
+             Linux desktop WebViews in this build, so the page was blocked \
+             instead of loading direct."
+              .to_string(),
+          );
+        }
         let remote_hosts = Self::collect_online_remote_control_hosts(&locked);
         let os_label = if cfg!(target_os = "macos") {
           "macOS"
@@ -2142,6 +2167,7 @@ impl SessionManager {
           account.timezone.clone(),
           spec,
           bridge_js,
+          crate::ip_shield::ip_shield_armed(account),
         )
     };
     let build = || self.build_desktop_account_webview(
@@ -2158,6 +2184,7 @@ impl SessionManager {
         Arc::clone(alive_flag),
         Arc::clone(load_gen),
         &desktop_bridge_js,
+        ip_shield_armed,
     );
     #[cfg(windows)]
     let webview = platform::create_windows_account_webview(
@@ -2224,6 +2251,16 @@ impl SessionManager {
         .iter()
         .find(|account| account.provider_id == key.provider_id && account.uuid == key.uuid)
         .ok_or_else(|| "账号不存在，已阻止加载".to_string())?;
+      // IP Shield: same Linux desktop block as attach (covers a warm
+      // WebView created before the lock was enabled).
+      if cfg!(target_os = "linux") && crate::ip_shield::ip_shield_armed(account) {
+        return Err(
+          "IP Shield lock is on, but per-account proxy is not applied to \
+           Linux desktop WebViews in this build, so the page was blocked \
+           instead of loading direct."
+            .to_string(),
+        );
+      }
       let proxy_url = Self::resolve_account_effective_proxy(&locked.store, account)?;
       let timezone = account.timezone.clone();
       let uuid = Uuid::parse_str(&key.uuid).map_err(|err| format!("非法 UUID: {err}"))?;
@@ -3138,11 +3175,23 @@ impl SessionManager {
   }
 
   #[cfg(mobile)]
-  pub(super) fn build_mobile_session_init_script(timezone: Option<&str>, auto_approve: bool) -> Option<String> {
+  pub(super) fn build_mobile_session_init_script(
+    timezone: Option<&str>,
+    auto_approve: bool,
+    ip_shield_armed: bool,
+  ) -> Option<String> {
     let flag = if auto_approve { "true" } else { "false" };
     let approve_js = format!(
       "(() => {{\n  if (window !== window.top) return;\n  window.__maamAutoApprove = {flag};\n{WEBVIEW_AUTO_APPROVE_WATCHER_JS}\n  if (window.__maamAutoApprove === true && typeof window.__maamScanAutoApprove === 'function') {{\n    window.__maamScanAutoApprove();\n  }}\n}})();"
     );
+    // IP Shield: same WebRTC constructor guard as desktop. On mobile the
+    // script is injected by the account-session plugin, so timing/frame
+    // coverage depends on the platform WebView (see IP_SHIELD_API.md).
+    let approve_js = if ip_shield_armed {
+      format!("{}\n{approve_js}", crate::ip_shield::WEBRTC_GUARD_INIT_JS)
+    } else {
+      approve_js
+    };
     match timezone.map(platform::build_timezone_override_init_js) {
       Some(tz_js) if !tz_js.trim().is_empty() => Some(format!("{tz_js}\n{approve_js}")),
       _ => Some(approve_js),
@@ -3226,6 +3275,7 @@ impl SessionManager {
     let timezone_init_script = Self::build_mobile_session_init_script(
       account.timezone.as_deref(),
       self.auto_approve.load(Ordering::SeqCst),
+      crate::ip_shield::ip_shield_armed(&account),
     );
     let payload = crate::platform::mobile::OpenMobileAccountPayload {
       provider_id: account.provider_id.as_str().to_string(),
