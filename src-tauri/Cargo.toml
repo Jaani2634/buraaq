@@ -1,9 +1,9 @@
 [package]
-name = "multi-agent-account-manager"
-version = "0.9.1"
+name = "buraaq"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.85"
-homepage = "https://diehao.ldjx7.qzz.io"
+homepage = "https://github.com/Jaani2634/buraaq"
 
 [lib]
 name = "multi_agent_account_manager_lib"
